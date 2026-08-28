@@ -1,0 +1,531 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local player = Players.LocalPlayer
+
+local State = {
+    KillAura = false,
+    AllahMod = false,
+    UnstoreLowFruits = false,
+    AutoChip = false
+}
+
+-- ALLAH MOD DEĞİŞKENLERİ
+local speed = 350
+local defaultSpeed = 16
+local Number = math.random(1, 1000000)
+local renderConnection = nil
+local autoAttackConnection = nil
+local fruitEspLoop = nil
+local espConnections = {}
+local Camera = workspace.CurrentCamera
+
+-- CHIP SEÇİMİ
+local chipOptions = {"Flame","Ice","Quake","Light","Dark","Rumble","Magma","Buddha","Sand","Phoenix","Dough"}
+local currentChipIndex = 1
+local selectedChip = chipOptions[1]
+
+-- GUI REFERANSLARI
+local killBtn, allahBtn, fruitBtn, autoChipBtn
+
+local function getMobs()
+    local mobs = {}
+    local enemies = Workspace:FindFirstChild("Enemies")
+    if enemies then
+        for _, m in pairs(enemies:GetChildren()) do
+            if m:IsA("Model") and m:FindFirstChild("Humanoid") and m.Humanoid.Health > 0 then
+                table.insert(mobs, m)
+            end
+        end
+    end
+    return mobs
+end
+
+local function killAura()
+    local Enemies = Workspace:FindFirstChild("Enemies")
+    if Enemies then 
+        for _, e in pairs(Enemies:GetChildren()) do
+            if e:IsA("Model") and e:FindFirstChild("Humanoid") and e:FindFirstChild("HumanoidRootPart") and e.Humanoid.Health > 0 then
+                pcall(function()
+                    sethiddenproperty(player, "SimulationRadius", math.huge) 
+                    e.Humanoid.Health = 0 
+                    e.HumanoidRootPart.CanCollide = false 
+                    e.HumanoidRootPart.Size = Vector3.new(50,50,50) 
+                    e.HumanoidRootPart.Transparency = 1
+                end)
+            end
+        end 
+    end
+end
+
+local function hasChip()
+    for _, t in pairs(player.Backpack:GetChildren()) do 
+        if t.Name == "Special Microchip" then return true end 
+    end
+    if player.Character then
+        for _, t in pairs(player.Character:GetChildren()) do 
+            if t.Name == "Special Microchip" then return true end 
+        end
+    end
+    return false
+end
+
+-- ALLAH MOD FONKSİYONLARI
+local function Round(num)
+    return math.floor(tonumber(num) + 0.5)
+end
+
+local function UpdateFruitEsp()
+    for _, v in pairs(workspace:GetChildren()) do
+        pcall(function()
+            if string.find(v.Name, "Fruit") and v:FindFirstChild("Handle") then
+                if not v.Handle:FindFirstChild("NameEsp" .. Number) then
+                    local bill = Instance.new("BillboardGui", v.Handle)
+                    bill.Name = "NameEsp" .. Number
+                    bill.ExtentsOffset = Vector3.new(0, 1, 0)
+                    bill.Size = UDim2.new(1, 200, 1, 30)
+                    bill.Adornee = v.Handle
+                    bill.AlwaysOnTop = true
+                    
+                    local name = Instance.new("TextLabel", bill)
+                    name.Name = "TextLabel"
+                    name.Font = Enum.Font.GothamBold
+                    name.TextSize = 14
+                    name.TextWrapped = true
+                    name.Size = UDim2.new(1, 0, 1, 0)
+                    name.TextYAlignment = Enum.TextYAlignment.Top
+                    name.BackgroundTransparency = 1
+                    name.TextStrokeTransparency = 0.5
+                    name.TextColor3 = Color3.fromRGB(255, 0, 0)
+                    name.Text = v.Name .. " \n" .. Round((player.Character.Head.Position - v.Handle.Position).Magnitude / 3) .. " M"
+                else
+                    v.Handle["NameEsp" .. Number].TextLabel.Text = v.Name .. " \n" .. Round((player.Character.Head.Position - v.Handle.Position).Magnitude / 3) .. " M"
+                end
+            end
+        end)
+    end
+end
+
+local function CleanupFruitEsp()
+    for _, v in pairs(workspace:GetChildren()) do
+        pcall(function()
+            if string.find(v.Name, "Fruit") and v:FindFirstChild("Handle") then
+                local esp = v.Handle:FindFirstChild("NameEsp" .. Number)
+                if esp then esp:Destroy() end
+            end
+        end)
+    end
+end
+
+local function createPlayerESP(character, targetPlayer)
+    if not character or not character:FindFirstChild("HumanoidRootPart") or not character:FindFirstChild("Head") then
+        return
+    end
+    
+    local nameText = Drawing.new("Text")
+    nameText.Visible = false
+    nameText.Center = true
+    nameText.Outline = true
+    nameText.Color = Color3.fromRGB(255, 255, 255)
+    nameText.Size = 20
+    nameText.Font = 2
+    
+    local connection
+    connection = RunService.RenderStepped:Connect(function()
+        if not State.AllahMod or not character or not character:FindFirstChild("HumanoidRootPart") or 
+           not character:FindFirstChild("Head") or not character:FindFirstChild("Humanoid") or 
+           character.Humanoid.Health <= 0 or not player.Character or 
+           not player.Character:FindFirstChild("HumanoidRootPart") then
+            nameText:Remove()
+            connection:Disconnect()
+            espConnections[targetPlayer.UserId] = nil
+            return
+        end
+        
+        local head = character.Head
+        local hrp = character.HumanoidRootPart
+        local localHrp = player.Character.HumanoidRootPart
+        
+        local distance = (localHrp.Position - hrp.Position).Magnitude
+        local headPos = head.Position + Vector3.new(0, head.Size.Y / 2 + 1.5, 0)
+        local headVector, onScreen = Camera:WorldToViewportPoint(headPos)
+        
+        if onScreen then
+            nameText.Position = Vector2.new(headVector.X, headVector.Y)
+            nameText.Text = targetPlayer.Name .. " | " .. math.floor(distance) .. " M"
+            nameText.Visible = true
+            
+            local healthPercent = character.Humanoid.Health / character.Humanoid.MaxHealth
+            if healthPercent > 0.4 then
+                nameText.Color = Color3.fromRGB(0, 255, 0)
+            else
+                nameText.Color = Color3.fromRGB(255, 0, 0)
+            end
+        else
+            nameText.Visible = false
+        end
+    end)
+    
+    espConnections[targetPlayer.UserId] = {connection = connection, nameText = nameText}
+end
+
+local function CleanupPlayerESP()
+    for userId, data in pairs(espConnections) do
+        if data.connection then data.connection:Disconnect() end
+        if data.nameText then data.nameText:Remove() end
+    end
+    espConnections = {}
+end
+
+local function EnableWalkWater()
+    pcall(function()
+        game:GetService("Workspace").Map["WaterBase-Plane"].Size = Vector3.new(1000, 112, 1000)
+    end)
+end
+
+local function DisableWalkWater()
+    pcall(function()
+        game:GetService("Workspace").Map["WaterBase-Plane"].Size = Vector3.new(1000, 80, 1000)
+    end)
+end
+
+-- Infinite Jump
+UserInputService.JumpRequest:Connect(function()
+    if State.AllahMod then
+        local c = player.Character
+        if c and c:FindFirstChild("Humanoid") then
+            c.Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+        end
+    end
+end)
+
+local function enableAllahMod()
+    local character = player.Character
+    if not character then return end
+    local hum = character:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    
+    renderConnection = RunService.RenderStepped:Connect(function()
+        if State.AllahMod and character and hum then
+            hum.WalkSpeed = speed
+            character:SetAttribute("DashLength", 100)
+            character:SetAttribute("DashSpeed", 100)
+        end
+    end)
+    
+    EnableWalkWater()
+    
+    _G.FastAttack = true
+    local Modules = ReplicatedStorage:FindFirstChild("Modules")
+    local Net = Modules and Modules:FindFirstChild("Net")
+    if Net then
+        local RegisterAttack = Net:FindFirstChild("RE/RegisterAttack")
+        local RegisterHit = Net:FindFirstChild("RE/RegisterHit")
+        local Enemies = workspace:FindFirstChild("Enemies")
+        local Characters = workspace:FindFirstChild("Characters")
+        
+        if RegisterAttack and RegisterHit then
+            local Distance = 1500
+            
+            local function IsAlive(chr)
+                return chr and chr:FindFirstChild("Humanoid") and chr.Humanoid.Health > 0
+            end
+            
+            local function ProcessEnemies(OthersEnemies, Folder)
+                if not Folder then return nil end
+                local BasePart = nil
+                for _, Enemy in Folder:GetChildren() do
+                    local Head = Enemy:FindFirstChild("Head")
+                    if Head and IsAlive(Enemy) and player:DistanceFromCharacter(Head.Position) < Distance then
+                        if Enemy ~= player.Character then
+                            table.insert(OthersEnemies, {Enemy, Head})
+                            BasePart = Head
+                        end
+                    end
+                end
+                return BasePart
+            end
+            
+            autoAttackConnection = RunService.RenderStepped:Connect(function()
+                if State.AllahMod then
+                    local chr = player.Character
+                    if chr and IsAlive(chr) then
+                        local OthersEnemies = {}
+                        local Part1 = ProcessEnemies(OthersEnemies, Enemies)
+                        local Part2 = ProcessEnemies(OthersEnemies, Characters)
+                        
+                        local equippedWeapon = chr:FindFirstChildOfClass("Tool")
+                        
+                        if equippedWeapon and equippedWeapon:FindFirstChild("LeftClickRemote") then
+                            for _, enemyData in ipairs(OthersEnemies) do
+                                local enemy = enemyData[1]
+                                if enemy and enemy:FindFirstChild("HumanoidRootPart") then
+                                    local direction = (enemy.HumanoidRootPart.Position - chr:GetPivot().Position).Unit
+                                    pcall(function()
+                                        equippedWeapon.LeftClickRemote:FireServer(direction, 1)
+                                    end)
+                                end
+                            end
+                        elseif #OthersEnemies > 0 then
+                            local BasePart = Part1 or Part2
+                            if BasePart then
+                                pcall(function()
+                                    RegisterAttack:FireServer(0)
+                                    RegisterHit:FireServer(BasePart, OthersEnemies)
+                                end)
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+    end
+    
+    fruitEspLoop = task.spawn(function()
+        while State.AllahMod do
+            UpdateFruitEsp()
+            task.wait(1)
+        end
+    end)
+    
+    for _, targetPlayer in pairs(Players:GetPlayers()) do
+        if targetPlayer ~= player and targetPlayer.Character then
+            createPlayerESP(targetPlayer.Character, targetPlayer)
+        end
+    end
+end
+
+local function disableAllahMod()
+    local character = player.Character
+    local hum = character and character:FindFirstChildOfClass("Humanoid")
+    
+    if hum then hum.WalkSpeed = defaultSpeed end
+    if character then
+        character:SetAttribute("DashLength", nil)
+        character:SetAttribute("DashSpeed", nil)
+    end
+    
+    if renderConnection then renderConnection:Disconnect() renderConnection = nil end
+    if autoAttackConnection then autoAttackConnection:Disconnect() autoAttackConnection = nil end
+    if fruitEspLoop then task.cancel(fruitEspLoop) fruitEspLoop = nil end
+    
+    _G.FastAttack = false
+    
+    DisableWalkWater()
+    CleanupFruitEsp()
+    CleanupPlayerESP()
+end
+
+local function resetAllStates()
+    -- Tüm state'leri kapat
+    State.KillAura = false
+    State.AllahMod = false
+    State.UnstoreLowFruits = false
+    State.AutoChip = false
+    
+    -- Allah Mod temizliği
+    if renderConnection then renderConnection:Disconnect() renderConnection = nil end
+    if autoAttackConnection then autoAttackConnection:Disconnect() autoAttackConnection = nil end
+    if fruitEspLoop then pcall(function() task.cancel(fruitEspLoop) end) fruitEspLoop = nil end
+    _G.FastAttack = false
+    DisableWalkWater()
+    CleanupFruitEsp()
+    CleanupPlayerESP()
+    
+    -- GUI butonlarını güncelle
+    if killBtn then
+        killBtn.Text = "KillAura: OFF"
+        killBtn.BackgroundColor3 = Color3.fromRGB(40,40,40)
+    end
+    if allahBtn then
+        allahBtn.Text = "Allah Mod: OFF"
+        allahBtn.BackgroundColor3 = Color3.fromRGB(40,40,40)
+    end
+    if fruitBtn then
+        fruitBtn.Text = "UnstoreLowFruits: OFF"
+        fruitBtn.BackgroundColor3 = Color3.fromRGB(40,40,40)
+    end
+    if autoChipBtn then
+        autoChipBtn.Text = "Auto Chip: OFF"
+        autoChipBtn.BackgroundColor3 = Color3.fromRGB(40,40,40)
+    end
+end
+
+-- GUI
+if player.PlayerGui:FindFirstChild("SenkiroRaidGUI") then player.PlayerGui.SenkiroRaidGUI:Destroy() end
+
+local Gui = Instance.new("ScreenGui") Gui.Name = "SenkiroRaidGUI" Gui.ResetOnSpawn = false Gui.Parent = player.PlayerGui
+local Main = Instance.new("Frame") Main.Size = UDim2.new(0,150,0,185) Main.Position = UDim2.new(0,10,0.5,-90) Main.BackgroundColor3 = Color3.fromRGB(20,20,20) Main.BorderSizePixel = 2 Main.BorderColor3 = Color3.fromRGB(60,60,60) Main.Parent = Gui
+local Title = Instance.new("TextLabel") Title.Size = UDim2.new(1,0,0,25) Title.BackgroundColor3 = Color3.fromRGB(30,30,30) Title.BorderSizePixel = 0 Title.Text = "SENKIRO RAID" Title.TextColor3 = Color3.fromRGB(255,255,255) Title.TextSize = 14 Title.Font = Enum.Font.Code Title.Parent = Main
+
+local dragging, dragStart, startPos
+
+Main.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = true
+        dragStart = input.Position
+        startPos = Main.Position
+    end
+end)
+
+Main.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = false
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+        local delta = input.Position - dragStart
+        Main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+-- KILLAURA BUTTON
+killBtn = Instance.new("TextButton")
+killBtn.Size = UDim2.new(0.9,0,0,26)
+killBtn.Position = UDim2.new(0.05,0,0,30)
+killBtn.BackgroundColor3 = Color3.fromRGB(40,40,40)
+killBtn.BorderSizePixel = 1
+killBtn.BorderColor3 = Color3.fromRGB(60,60,60)
+killBtn.Text = "KillAura: OFF"
+killBtn.TextColor3 = Color3.fromRGB(200,200,200)
+killBtn.TextSize = 11
+killBtn.Font = Enum.Font.Code
+killBtn.Parent = Main
+
+killBtn.MouseButton1Click:Connect(function()
+    State.KillAura = not State.KillAura
+    killBtn.Text = "KillAura: "..(State.KillAura and "ON" or "OFF")
+    killBtn.BackgroundColor3 = State.KillAura and Color3.fromRGB(50,150,50) or Color3.fromRGB(40,40,40)
+end)
+
+-- ALLAH MOD BUTTON
+allahBtn = Instance.new("TextButton")
+allahBtn.Size = UDim2.new(0.9,0,0,26)
+allahBtn.Position = UDim2.new(0.05,0,0,60)
+allahBtn.BackgroundColor3 = Color3.fromRGB(40,40,40)
+allahBtn.BorderSizePixel = 1
+allahBtn.BorderColor3 = Color3.fromRGB(60,60,60)
+allahBtn.Text = "Allah Mod: OFF"
+allahBtn.TextColor3 = Color3.fromRGB(200,200,200)
+allahBtn.TextSize = 11
+allahBtn.Font = Enum.Font.Code
+allahBtn.Parent = Main
+
+allahBtn.MouseButton1Click:Connect(function()
+    State.AllahMod = not State.AllahMod
+    allahBtn.Text = "Allah Mod: "..(State.AllahMod and "ON" or "OFF")
+    allahBtn.BackgroundColor3 = State.AllahMod and Color3.fromRGB(50,150,50) or Color3.fromRGB(40,40,40)
+    
+    if State.AllahMod then
+        enableAllahMod()
+    else
+        disableAllahMod()
+    end
+end)
+
+-- UNSTORE LOW FRUITS BUTTON
+fruitBtn = Instance.new("TextButton")
+fruitBtn.Size = UDim2.new(0.9,0,0,26)
+fruitBtn.Position = UDim2.new(0.05,0,0,90)
+fruitBtn.BackgroundColor3 = Color3.fromRGB(40,40,40)
+fruitBtn.BorderSizePixel = 1
+fruitBtn.BorderColor3 = Color3.fromRGB(60,60,60)
+fruitBtn.Text = "UnstoreLowFruits: OFF"
+fruitBtn.TextColor3 = Color3.fromRGB(200,200,200)
+fruitBtn.TextSize = 11
+fruitBtn.Font = Enum.Font.Code
+fruitBtn.Parent = Main
+
+fruitBtn.MouseButton1Click:Connect(function()
+    State.UnstoreLowFruits = not State.UnstoreLowFruits
+    fruitBtn.Text = "UnstoreLowFruits: "..(State.UnstoreLowFruits and "ON" or "OFF")
+    fruitBtn.BackgroundColor3 = State.UnstoreLowFruits and Color3.fromRGB(50,150,50) or Color3.fromRGB(40,40,40)
+end)
+
+-- CHIP SELECT BUTTON
+local chipBtn = Instance.new("TextButton")
+chipBtn.Size = UDim2.new(0.9,0,0,26)
+chipBtn.Position = UDim2.new(0.05,0,0,120)
+chipBtn.BackgroundColor3 = Color3.fromRGB(50,50,50)
+chipBtn.BorderSizePixel = 1
+chipBtn.BorderColor3 = Color3.fromRGB(70,70,70)
+chipBtn.Text = "Chip: " .. selectedChip
+chipBtn.TextColor3 = Color3.fromRGB(255,255,255)
+chipBtn.TextSize = 11
+chipBtn.Font = Enum.Font.Code
+chipBtn.Parent = Main
+
+chipBtn.MouseButton1Click:Connect(function()
+    currentChipIndex = currentChipIndex % #chipOptions + 1
+    selectedChip = chipOptions[currentChipIndex]
+    chipBtn.Text = "Chip: " .. selectedChip
+end)
+
+-- AUTO CHIP BUTTON
+autoChipBtn = Instance.new("TextButton")
+autoChipBtn.Size = UDim2.new(0.9,0,0,26)
+autoChipBtn.Position = UDim2.new(0.05,0,0,150)
+autoChipBtn.BackgroundColor3 = Color3.fromRGB(40,40,40)
+autoChipBtn.BorderSizePixel = 1
+autoChipBtn.BorderColor3 = Color3.fromRGB(60,60,60)
+autoChipBtn.Text = "Auto Chip: OFF"
+autoChipBtn.TextColor3 = Color3.fromRGB(200,200,200)
+autoChipBtn.TextSize = 11
+autoChipBtn.Font = Enum.Font.Code
+autoChipBtn.Parent = Main
+
+autoChipBtn.MouseButton1Click:Connect(function()
+    State.AutoChip = not State.AutoChip
+    autoChipBtn.Text = "Auto Chip: "..(State.AutoChip and "ON" or "OFF")
+    autoChipBtn.BackgroundColor3 = State.AutoChip and Color3.fromRGB(50,150,50) or Color3.fromRGB(40,40,40)
+end)
+
+-- KILLAURA LOOP
+spawn(function()
+    while task.wait(0.1) do
+        if State.KillAura then
+            killAura()
+        end
+    end
+end)
+
+-- UNSTORE LOW FRUITS LOOP
+spawn(function()
+    while task.wait(1) do
+        if State.UnstoreLowFruits then
+            local has = false
+            for _, t in pairs(player.Backpack:GetChildren()) do 
+                if t.Name:find("Fruit") then has = true break end 
+            end
+            if not has then
+                for _, f in pairs({"Rocket","Spin","Blade","Spring","Bomb","Smoke","Spike","Flame","Ice","Sand","Eagle","Dark","Diamond"}) do
+                    pcall(function() ReplicatedStorage.Remotes.CommF_:InvokeServer("LoadFruit",f.."-"..f) end)
+                end
+            end
+        end
+    end
+end)
+
+-- AUTO CHIP LOOP
+spawn(function()
+    while task.wait(0.5) do
+        if State.AutoChip == true and not hasChip() then
+            pcall(function() 
+                ReplicatedStorage.Remotes.CommF_:InvokeServer("RaidsNpc", "Select", selectedChip) 
+            end)
+        end
+    end
+end)
+
+-- CHARACTER DIED/RESPAWN - RESET ALL
+player.CharacterAdded:Connect(function(newChar)
+    task.wait(0.5)
+    resetAllStates()
+end)
+
+print("Senkiro Raid Ready")
